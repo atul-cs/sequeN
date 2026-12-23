@@ -1,5 +1,7 @@
-def main():
-    print("Hello from sequen!")
+from sandbox import Sandbox
 
 if __name__ == "__main__":
-    main()
+    new_sandbox = Sandbox('testfiles')
+    with new_sandbox as s:
+        timeout_res = s.exec(['python', '-c', 'import time; time.sleep(30)'],2)
+    print(timeout_res)

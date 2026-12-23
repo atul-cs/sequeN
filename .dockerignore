@@ -1,0 +1,6 @@
+.venv
+.vscode
+.pyc
+testfile
+.gitignore
+test.ipynb
