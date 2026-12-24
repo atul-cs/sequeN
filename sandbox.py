@@ -16,7 +16,7 @@ class Sandbox:
 
     def buildImage(self):
         subprocess.run(['docker', 'build', '-t', 'testrepo-image', '.'],capture_output=True,timeout=30,check=True)
-        logging.info('Docker image built.')
+        logging.info('Docker image built')
     
     def exec(self,cmd:list[str],timeout:int=15):
         try:
@@ -37,7 +37,6 @@ class Sandbox:
                 'stderr':e.stderr.decode() if isinstance(e.stderr,bytes) else (e.stderr or ""),
                 'timed_out':True
                 }
-        
         return self.result
         
     def __enter__(self):
@@ -51,7 +50,7 @@ class Sandbox:
         return self
 
     def __exit__(self,*arg):
-        logging.info('Clearing up the containers...')
+        logging.info('Deleting the container...')
         subprocess.run(['docker', 'rm', '-f', self.name], capture_output=True, text=True, timeout=30, check=True)
 
 if __name__ == "__main__":
@@ -61,4 +60,3 @@ if __name__ == "__main__":
     with new_sandbox as s:
         s.exec(['python', '-B', '-m', 'pytest', '-o', 'cache_dir=/tmp/pytest_cache', '-v'])
     print(s.result.get('stdout'))
-    # print(s.result.get('stderr')) # Nothing Since check=False Command executed successfully but pytest's test failed.
