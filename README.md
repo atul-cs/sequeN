@@ -12,5 +12,7 @@ Implemented tools.py apply_edit
 Implemented tools.py ast rollback
 Completed end-to-end testing on rollback.
 ### Day 4
-Ongoing... adding run_pytest, dispatch_tool tools
+Completed run_pytest, dispatch_tool tools
+Implemented and deleted simple tool calling, next better tool calling.
+Let's see how the birthday goes!!! Happy Birthday to you!
 Soon. Testing using real tiny LLM's.

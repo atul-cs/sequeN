@@ -4,3 +4,4 @@
 testfile
 .gitignore
 test.ipynb
+.env
