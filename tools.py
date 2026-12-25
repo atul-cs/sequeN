@@ -57,26 +57,27 @@ if not target.is_relative_to(root):
 if not target.is_file():
     print("File doesn't exist",file=sys.stderr,end='')
     sys.exit(1)
-with open(target,'r+',encoding='utf-8',errors='replace') as f:
-    count = sum(line.count(old_str) for line in f)
-    if count==0:
-        print('old_str not found',end='')
-    elif count>1:
-        print(f'old_str matched {count} times; provide more context',end='')
-    else:
-        f.seek(0)
-        text=f.read()
-        updated = text.replace(old_str,new_str,1)
-        f.seek(0)
-        f.write(updated)
+with open(target,encoding='utf-8') as f:
+    text=f.read()
+count = text.count(old_str)
+if count==0:
+    print('old_str not found',end='',file=sys.stderr)
+    sys.exit(1)
+elif count>1:
+    print(f'old_str matched {count} times; provide more context',end='',file=sys.stderr)
+    sys.exit(1)
+else:
+    updated = text.replace(old_str,new_str,1)
+    try:
+        if target.suffix=='.py':
+            ast.parse(updated)
+        with open(target,'w',encoding='utf-8') as f:
+            f.write(updated)
         print('updated',end='')
-'''
-        # try:
-        #     ast.parse(updated)
-        #     print(updated,end='')
-        # except SyntaxError:
-        #     f.write(text)
-        #     print('failed with syntax error!',end='',file=sys.stderr)
+    except SyntaxError as e:
+        print(f'failed with syntax error: {e.msg}',end='',file=sys.stderr)
+        sys.exit(1)
+# '''
 
 def read_file(sandbox: Sandbox, path:str, start_line:int=1, end_line:int=100):
     start_line = max(1,start_line)
@@ -131,4 +132,6 @@ def apply_edit(sandbox:Sandbox, path:str, old_str:str, new_str:str):
 if __name__=='__main__':
     path = 'testfiles'
     with Sandbox(path) as s:
-        print(apply_edit(s,'calc.py','return a/b','return b/a'))
+        print(read_file(s, 'calc.py'))
+        print(apply_edit(s, 'calc.py', 'return a/b', 'if b==0 return 0'))
+        print(read_file(s, 'calc.py'))
