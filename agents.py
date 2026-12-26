@@ -1,13 +1,14 @@
 from json import JSONDecodeError
 import json
-from typing import Literal, Optional
 import time
 import os
 import logging
 
 from dotenv import load_dotenv
 from openai import OpenAI, RateLimitError, InternalServerError
-from pydantic import BaseModel, Field
+
+from sandbox import Sandbox
+from tools import dispatch_tool
 
 logger = logging.getLogger(__name__)
 
@@ -24,19 +25,93 @@ TOOLS: list[dict]=[
             'parameters':{
                 'type':'object',
                 'properties':{
-
+                    'path':{
+                        'type':'string',
+                        'description':'path of the file'
+                    },
+                    'start_line':{
+                        'type':'integer',
+                        'description':'to read line from line number, default is 1'
+                    },
+                    'end_line':{
+                        'type':'integer',
+                        'description':'ending line number'
+                    }
                 },
-                'required':[],
+                'required':['path'],
+                'additionalProperties':False,
             },
         },
-    },
+    },{
+        'type':'function',
+        'function':{
+            'name':'search_code',
+            'description':'search code across all files returns all matching details with line number and filename',
+            'parameters':{
+                'type':'object',
+                'properties':{
+                    'query':{
+                        'type':'string',
+                        'description':'code to find',
+                    },
+                    'max_results':{
+                        'type':'integer',
+                        'description':'number of results needed default is 30'
+                    }
+                },
+                'required':['query'],
+                'additionalProperties':False,
+            }
+        }
+    },{
+        'type':'function',
+        'function':{
+            'name':'apply_edit',
+            'description':'to apply a code edit',
+            'parameters':{
+                'type':'object',
+                'properties':{
+                    'path':{
+                        'type':'string',
+                        'description':'path of the file'
+                    },
+                    'old_str':{
+                        'type':'string',
+                        'description':'old_str / code to replace'
+                    },
+                    'new_str':{
+                        'type':'string',
+                        'description':'new_str / code to replace to'
+                    },
+                },
+                'required':['path','old_str','new_str'],
+                'additionalProperties':False
+            },
+        }
+    },{
+        'type':'function',
+        'function':{
+            'name':'run_pytest',
+            'description':'to run pytest and get buggy files',
+            'parameters':{
+                'type':'object',
+                'properties':{
+                    'target':{
+                        'type':'string',
+                        'description':'to run specifc pytest function ex- "test_bug.py::test"'
+                    },
+                },
+                'required':[],
+                'additionalProperties':False
+            },
+        }
+    }
 ]
-
 class ModelError(Exception):
     pass
 
 def message_gemini(
-    prompts:dict,
+    prompts:list[dict],
     model: str='gemini-3.5-flash-lite',
     reasoning_effort: str = 'minimal',
     retry_limit: int = 3,
@@ -62,24 +137,37 @@ def message_gemini(
             raise ModelError('No response from google.apis')
     raise ModelError('No response from google.apis')
 
-def agent_start(prompt:dict):
+def agent_start(prompts:list[dict]):
     pt,ct=0,0
-    result,usage = message_gemini(prompt)
-    if result.tool_calls:
-        pt+=usage.prompt_tokens
-        ct+=usage.completion_tokens
-        print(result.tool_calls)
-        for i in result.tool_calls:
-            try:
-                json.loads(i.function.arguments)
-            except JSONDecodeError:
-                print('DecodeError!')
-    else:
-        print("Response:",result.content)
+    with Sandbox('testfiles') as s:
+        initial_result = dispatch_tool(s,'run_pytest')
+        prompts.append({'role':'user','content':f'here are the pytest results:\n{json.dumps(initial_result)}'})
+        result,usage = message_gemini(prompts)
+        print(result)
+        step=0
+        passed=False
+        while result.tool_calls:
+            print(result)
+            pt+=usage.prompt_tokens
+            ct+=usage.completion_tokens
+            step+=1
+            prompts.append(result.model_dump(exclude_none=True))
+            for tc in result.tool_calls:
+                try:
+                    data = dispatch_tool(s,tc.function.name,json.loads(tc.function.arguments))
+                    if tc.function.name=='apply_edit' and data.get('ok'):
+                        if dispatch_tool(s,'run_pytest').get('ok')==True:
+                            passed=True
+                    prompts.append({'role':'tool','tool_call_id':tc.id,'content':json.dumps(data)})
+                except JSONDecodeError:
+                    print('DecodeError!')
+                    raise ModelError("Json decoding Failed!")
+            if step>12 or passed: break
+            result,usage = message_gemini(prompts)
 
-    print('Prompt token:',pt)
-    print('Completion token:',ct)
+    print(f'Bug fixed! in {step} steps.' if passed else 'Failed to fix the bugs in 12 steps!')
+    print(f'Cost: ${((pt/1_000_000)*0.30)+((ct/1_000_000)*2.50):4f}')
 
 if __name__=='__main__':
-    agent_start([{'role':'user','content':'You are a bug fixing agent, use the tools provided to search and then apply fixes'}])
-    # print(message_gemini([{'role':'user','content':'You are a bug fixing agent, use the tools provided to search and then apply fixes'}]))
+    agent_start([{'role':'user','content':'You are a bug fixing agent, fix the bugs given by pytest. never edit test files, make minimal edits, and re-run run_pytest to verify'}])
+    # agent_start([{'role':'user','content':'Hi there!'}])

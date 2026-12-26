@@ -13,6 +13,7 @@ Implemented tools.py ast rollback
 Completed end-to-end testing on rollback.
 ### Day 4
 Completed run_pytest, dispatch_tool tools
-Implemented and deleted simple tool calling, next better tool calling.
-Let's see how the birthday goes!!! Happy Birthday to you!
-Soon. Testing using real tiny LLM's.
+Implemented tools and tool calling
+Tested and fixed mini repo using our tool, average cost: Rs ~0.5-1rs / ~$0.06
+### Day 5 
+Ongoing.. Saving / loggin trace.

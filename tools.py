@@ -1,8 +1,9 @@
+from pathlib import Path
 from sandbox import Sandbox
 
 from scripts import READ_FILE_SCRIPT,SEARCH_CODE_SCRIPT,APPLY_EDIT_SCRIPT
 
-def refine_response(response:dict, output:str = "", error:str = None, traceback:bool = False) -> dict:
+def refine_response(response:dict | None = None, output:str = "", error:str = None, traceback:bool = False) -> dict:
     result = {"ok":False,"content":"","error":""}
     if error is not None:
         result['error']=error
@@ -13,7 +14,7 @@ def refine_response(response:dict, output:str = "", error:str = None, traceback:
     elif response.get('timed_out'):
         result['error']="Timed out"
     else:
-        if traceback:
+        if traceback and response is not None:
             result['content']=response.get('stdout')
         result['error']=response.get('stderr')
     return result
@@ -34,6 +35,9 @@ def search_code(sandbox:Sandbox, query:str, max_results:int =30) -> dict:
 def apply_edit(sandbox:Sandbox, path:str, old_str:str, new_str:str) -> dict:
     if old_str=="":
         return refine_response(error='old_str is empty.')
+    p=Path(path)
+    if p.name.startswith('test_') or p.name.endswith('_test.py') or 'test' in p.parts or 'tests' in p.parts:
+        return refine_response(error='Access denied')
     response = sandbox.exec(['python','-B','-c',APPLY_EDIT_SCRIPT,path,old_str,new_str])
     return refine_response(response)
 
@@ -47,7 +51,8 @@ def run_pytest(sandbox:Sandbox,target:str = "") -> dict:
         response = sandbox.exec(['python', '-B', '-m', 'pytest', target, '-o', 'cache_dir=/tmp/pytest_cache', '-v'])
     return refine_response(response,traceback=True)
 
-def dispatch_tool(sandbox:Sandbox, name:str, args:dict) -> dict:
+def dispatch_tool(sandbox:Sandbox, name:str, args:dict | None = None) -> dict:
+    if args is None: args={}
     try:
         if name=='read_file':
             return read_file(sandbox,**args)
@@ -60,12 +65,12 @@ def dispatch_tool(sandbox:Sandbox, name:str, args:dict) -> dict:
         else:
             return refine_response(error="Unknown tool name")
     except TypeError as e:
-        return refine_response(error="Incorrect arguments: {e}")
+        return refine_response(error=f"Incorrect arguments: {e}")
 
 if __name__=='__main__':
     path = 'testfiles'
     with Sandbox(path) as s:
-        print(dispatch_tool(s,'run_pytest',{'target':'test_bugs.py::test_divide'}))
+        # print(dispatch_tool(s,'run_pytest'))
         # print(dispatch_tool(s,'search_code',{'query':'return a/b'}))
         # print(dispatch_tool(s,'read_file',{'path':'sim.py','start_line':3,'end_line':5}))
-        # print(dispatch_tool(s,'apply_edit',{'path':'calc.py','old_str':'return a/b','new_str':'return b/a'}))
+        print(dispatch_tool(s,'apply_edit',{'path':'test_bugs.py','old_str':'def','new_str':''}))

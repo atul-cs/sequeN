@@ -54,6 +54,9 @@ if not target.is_relative_to(root):
 if not target.is_file():
     print("File doesn't exist",file=sys.stderr,end='')
     sys.exit(1)
+if 'test' in target.parts:
+    print("Access Denied",file=sys.stderr,end='')
+    sys.exit(1)
 with open(target,encoding='utf-8') as f:
     text=f.read()
 count = text.count(old_str)
