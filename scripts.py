@@ -54,7 +54,7 @@ if not target.is_relative_to(root):
 if not target.is_file():
     print("File doesn't exist",file=sys.stderr,end='')
     sys.exit(1)
-if 'test' in target.parts:
+if 'test' in target.parts or 'tests' in target.parts or target.name.startswith('test_') or target.name.endswith('_test.py'):
     print("Access Denied",file=sys.stderr,end='')
     sys.exit(1)
 with open(target,encoding='utf-8') as f:
@@ -78,3 +78,95 @@ else:
         print(f'SyntaxError at line {e.lineno}: {e.msg}',end='',file=sys.stderr)
         sys.exit(1)
 '''
+
+TOOLS: list[dict]=[
+    {
+        'type':'function',
+        'function':{
+            'name':'read_file',
+            'description':'to read a specific file',
+            'parameters':{
+                'type':'object',
+                'properties':{
+                    'path':{
+                        'type':'string',
+                        'description':'path of the file'
+                    },
+                    'start_line':{
+                        'type':'integer',
+                        'description':'to read line from line number, default is 1'
+                    },
+                    'end_line':{
+                        'type':'integer',
+                        'description':'ending line number'
+                    }
+                },
+                'required':['path'],
+                'additionalProperties':False,
+            },
+        },
+    },{
+        'type':'function',
+        'function':{
+            'name':'search_code',
+            'description':'search code across all files returns all matching details with line number and filename',
+            'parameters':{
+                'type':'object',
+                'properties':{
+                    'query':{
+                        'type':'string',
+                        'description':'code to find',
+                    },
+                    'max_results':{
+                        'type':'integer',
+                        'description':'number of results needed default is 30'
+                    }
+                },
+                'required':['query'],
+                'additionalProperties':False,
+            }
+        }
+    },{
+        'type':'function',
+        'function':{
+            'name':'apply_edit',
+            'description':'to apply a code edit',
+            'parameters':{
+                'type':'object',
+                'properties':{
+                    'path':{
+                        'type':'string',
+                        'description':'path of the file'
+                    },
+                    'old_str':{
+                        'type':'string',
+                        'description':'old_str / code to replace'
+                    },
+                    'new_str':{
+                        'type':'string',
+                        'description':'new_str / code to replace to'
+                    },
+                },
+                'required':['path','old_str','new_str'],
+                'additionalProperties':False
+            },
+        }
+    },{
+        'type':'function',
+        'function':{
+            'name':'run_pytest',
+            'description':'to run pytest and get buggy files',
+            'parameters':{
+                'type':'object',
+                'properties':{
+                    'target':{
+                        'type':'string',
+                        'description':'to run specifc pytest function ex- "test_bug.py::test"'
+                    },
+                },
+                'required':[],
+                'additionalProperties':False
+            },
+        }
+    }
+]
