@@ -1,3 +1,5 @@
+from pathlib import Path
+from datetime import datetime
 from json import JSONDecodeError
 import json
 import time
@@ -6,6 +8,7 @@ import logging
 
 from dotenv import load_dotenv
 from openai import OpenAI, RateLimitError, InternalServerError
+from pydantic import BaseModel
 
 from sandbox import Sandbox
 from tools import dispatch_tool
@@ -15,7 +18,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     handlers=[
-        logging.FileHandler(f"/log/{__name__}.log",mode='w', encoding="utf-8"),
+        # logging.FileHandler(f"/log/{__name__}.log",mode='w', encoding="utf-8"),
         logging.StreamHandler()
     ],
     force=True
@@ -28,6 +31,24 @@ gemini = OpenAI(base_url='https://generativelanguage.googleapis.com/v1beta/opena
 # ollama = OpenAI(base_url='http://localhost:11434/v1',api_key='k')
 class ModelError(Exception):
     pass
+class trace(BaseModel):
+    step:int = 0
+    tool:str = ''
+    args:dict = {}
+    ok:bool = False
+    content:str  = ''
+    error:str  = ''
+    prompt_tokens:int = 0
+    completion_tokens:int  = 0
+
+class metadata(BaseModel):
+    model:str
+    passed:bool = False
+    steps:int = 0
+    total_prompt_tokens:int = 0
+    total_completion_tokens:int = 0
+    cost:float = 0
+    traces:list[trace] = []
 
 def message_gemini(
     prompts:list[dict],
@@ -56,41 +77,53 @@ def message_gemini(
             raise ModelError('No response from google.apis')
     raise ModelError('No response from google.apis')
 
-def agent_start(prompts:list[dict]):
-    pt,ct,step=0,0,0
-    passed=False
+def agent_start(prompts:list[dict] | None, model:str = 'gemini-3.5-flash-lite',max_steps:int=12):
+    if prompts is None:
+        prompts = [{'role':'user','content':'You are a bug fixing agent, fix the bugs given by pytest. never edit test files, make minimal edits, and re-run run_pytest to verify'}]
+    m = metadata(model=model)
     with Sandbox('testfiles') as s:
         try:
             initial_result = dispatch_tool(s,'run_pytest')
+            if initial_result.get('ok'):
+                m.passed=True
             prompts.append({'role':'user','content':f'here are the pytest results:\n{json.dumps(initial_result)}'})
-            result,usage = message_gemini(prompts)
-            while result.tool_calls:
-                pt+=usage.prompt_tokens
-                ct+=usage.completion_tokens
-                step+=1
+            while not initial_result.get('ok'):
+                result,usage = message_gemini(prompts,model)
+                m.total_prompt_tokens+=usage.prompt_tokens
+                m.total_completion_tokens+=usage.completion_tokens
+                m.steps+=1
                 prompts.append(result.model_dump(exclude_none=True))
+                if not result.tool_calls: break
                 for tc in result.tool_calls:
                     try:
-                        data = dispatch_tool(s,tc.function.name,json.loads(tc.function.arguments))
-                        if tc.function.name=='apply_edit' and data.get('ok'):
-                            if dispatch_tool(s,'run_pytest').get('ok')==True:
-                                passed=True
+                        arg = json.loads(tc.function.arguments)
+                        data = dispatch_tool(s,tc.function.name,arg)
+                        if tc.function.name=='apply_edit' and data.get('ok') and dispatch_tool(s,'run_pytest').get('ok')==True:
+                            m.passed=True
                         prompts.append({'role':'tool','tool_call_id':tc.id,'content':json.dumps(data)})
+                        m.traces.append(trace(
+                            step=m.steps,
+                            tool=tc.function.name,
+                            args=arg,**data,
+                            prompt_tokens=usage.prompt_tokens,
+                            completion_tokens=usage.completion_tokens
+                            ))
                     except JSONDecodeError:
-                        print('DecodeError!')
-                        raise ModelError("Json decoding Failed!")
-                if step>=12 or passed: break
-                result,usage = message_gemini(prompts)
+                        print('JSONDecodeError!')
+                        prompts.append({'role':'tool','tool_call_id':tc.id,'content':'JSONDecodeError'})
+                if m.steps>=max_steps or m.passed: break
         finally:
-            pass
-            # diff = s.exec(['git','diff'])
-            # Writing json and diff into disk.
+            m.cost= ((m.total_prompt_tokens/1_000_000)*0.30)+((m.total_completion_tokens/1_000_000)*2.50)
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            Path('run').mkdir(exist_ok=True)
+            diff = s.exec(['git','-c','safe.directory=/workspace','diff','--ignore-space-at-eol']).get('stdout','')
+            with open(f'run/{ts}.json','w',encoding='utf-8') as f:
+                json.dump(m.model_dump(mode='json'),f,indent=2)
+            with open(f'run/{ts}.diff','w',encoding='utf-8') as f:
+                f.write(diff)
 
-
-
-    print(f'Bug fixed! in {step} steps.' if passed else 'Failed to fix the bugs in 12 steps!')
-    print(f'Cost: ${((pt/1_000_000)*0.30)+((ct/1_000_000)*2.50):4f}')
+    print(f'Bug fixed! in {m.steps} steps.' if m.passed or initial_result.get('ok') else f'Failed to fix the bugs in {m.steps} steps!')
+    print(f'Cost: ${m.cost:.6f}')
 
 if __name__=='__main__':
-    agent_start([{'role':'user','content':'You are a bug fixing agent, fix the bugs given by pytest. never edit test files, make minimal edits, and re-run run_pytest to verify'}])
-    # agent_start([{'role':'user','content':'Hi there!'}])
+    agent_start()
