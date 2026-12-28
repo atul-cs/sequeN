@@ -1,7 +1,7 @@
 from pathlib import Path
-from sandbox import Sandbox
 
-from scripts import READ_FILE_SCRIPT,SEARCH_CODE_SCRIPT,APPLY_EDIT_SCRIPT
+from src.sandbox import Sandbox
+from src.scripts import READ_FILE_SCRIPT,SEARCH_CODE_SCRIPT,APPLY_EDIT_SCRIPT
 
 def refine_response(response:dict | None = None, output:str = "", error:str = None, traceback:bool = False) -> dict:
     result = {"ok":False,"content":"","error":""}

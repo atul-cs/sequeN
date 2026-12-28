@@ -1,8 +1,8 @@
 # Debug - PR assistant
-### Sandboxed Autonomous Software Engineering Agent — Reliable Execution Infrastructure for LLM-Based Code Repair.
-# Progress (Hahah - Going very welll)
-## Week 1
-### Day 1 - (Completed)
+#### Sandboxed Autonomous Software Engineering Agent — Reliable Execution Infrastructure for LLM-Based Code Repair.
+# Progress
+## Week 1 - (Completed)
+### Day 1 
 Completed. Implemented Sandbox.py, docker and pytest.
 ### Day 2
 Implemented sandbox.py exec()
@@ -20,8 +20,8 @@ Tested and fixed mini repo using our tool, average cost: Rs ~0.5-1rs / ~$0.06
 Saving Runs and Json info.
 Tested with harder bugs.
 
-Completed Entire week. On time...
-Starting Week 2 From tommorrow.
 ## Week 2
-### Day 1
-Ongoing... Starting soon...
+Enjoyed the day, with self-asessment.
+### Day 6
+Postgres setup and redis.
+Next, tables and job status life cycle.

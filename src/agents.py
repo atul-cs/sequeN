@@ -10,9 +10,9 @@ from dotenv import load_dotenv
 from openai import OpenAI, RateLimitError, InternalServerError
 from pydantic import BaseModel
 
-from sandbox import Sandbox
-from tools import dispatch_tool
-from scripts import TOOLS
+from src.sandbox import Sandbox
+from src.tools import dispatch_tool
+from src.scripts import TOOLS
 
 logging.basicConfig(
     level=logging.INFO,
