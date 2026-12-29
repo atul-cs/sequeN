@@ -17,10 +17,10 @@ from src.scripts import TOOLS
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    handlers=[
+    # handlers=[
         # logging.FileHandler(f"/log/{__name__}.log",mode='w', encoding="utf-8"),
-        logging.StreamHandler()
-    ],
+    #     logging.StreamHandler()
+    # ],
     force=True
 )
 for i in ['httpcore','httpx','httpx2','openai']: logging.getLogger(i).setLevel(logging.WARNING)
@@ -77,11 +77,22 @@ def message_gemini(
             raise ModelError('No response from google.apis')
     raise ModelError('No response from google.apis')
 
-def agent_start(prompts:list[dict] | None, model:str = 'gemini-3.5-flash-lite',max_steps:int=12):
-    if prompts is None:
-        prompts = [{'role':'user','content':'You are a bug fixing agent, fix the bugs given by pytest. never edit test files, make minimal edits, and re-run run_pytest to verify'}]
+def agent_start(
+    prompt:list[dict] | None,
+    repo_path:str = 'testfiles',
+    model:str = 'gemini-3.5-flash-lite',
+    max_steps:int=12
+    ) -> tuple[metadata,str]:
+
+    prompts = [
+        {'role':'system','content':'You are a bug fixing agent. Never edit test files, make minimal edits, and re-run run_pytest to verify.'},
+        ]
+    if prompt:
+        prompt.append({'role':'user','content':prompt})
+
     m = metadata(model=model)
-    with Sandbox('testfiles') as s:
+
+    with Sandbox(repo_path) as s:
         try:
             initial_result = dispatch_tool(s,'run_pytest')
             if initial_result.get('ok'):
@@ -124,6 +135,8 @@ def agent_start(prompts:list[dict] | None, model:str = 'gemini-3.5-flash-lite',m
 
     print(f'Bug fixed! in {m.steps} steps.' if m.passed or initial_result.get('ok') else f'Failed to fix the bugs in {m.steps} steps!')
     print(f'Cost: ${m.cost:.6f}')
+    return m, diff
 
 if __name__=='__main__':
-    agent_start()
+    # agent_start()
+    pass

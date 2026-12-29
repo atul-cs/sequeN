@@ -1,7 +1,7 @@
 # Debug - PR assistant
-#### Sandboxed Autonomous Software Engineering Agent — Reliable Execution Infrastructure for LLM-Based Code Repair.
+#### Sandboxed Autonomous Software Engineering Agent — Reliable Execution Infrastructure for LLM-Based Code Repair. (Started - 23rd Dec-26)
 # Progress
-## Week 1 - (Completed)
+## Week 1 - (Completed - 27th Dec-26)
 ### Day 1 
 Completed. Implemented Sandbox.py, docker and pytest.
 ### Day 2
@@ -25,4 +25,9 @@ Tested with harder bugs.
 Postgres setup and redis.
 Implemented db.py with checks and create table at start.
 ### Day 7
-Implementing ARQ+
+Implemented ARQ - Redis
+Added api.py and workers.py
+Implemented Fastapi
+Jobs implemented and working.
+### Day 8
+Starting soon...

@@ -71,6 +71,6 @@ if __name__=='__main__':
     path = 'testfiles'
     with Sandbox(path) as s:
         # print(dispatch_tool(s,'run_pytest'))
-        # print(dispatch_tool(s,'search_code',{'query':'return a/b'}))
-        # print(dispatch_tool(s,'read_file',{'path':'sim.py','start_line':3,'end_line':5}))
-        print(dispatch_tool(s,'apply_edit',{'path':'test_bugs.py','old_str':'def','new_str':''}))
+        print(dispatch_tool(s,'search_code',{'query':'def combine(a:list[int],b:list[int]) -> list[int]:\n    c=[]\n    for i in range(len(a)):\\n        if a[i] in b:\n            c.append(b.pop(i))'}))
+        print(dispatch_tool(s,'read_file',{'path':'sim.py','start_line':0,'end_line':5}))
+        # print(dispatch_tool(s,'search_code',{'path':'test_bugs.py','old_str':'def','new_str':''}))
