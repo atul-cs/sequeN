@@ -21,7 +21,8 @@ Saving Runs and Json info.
 Tested with harder bugs.
 
 ## Week 2
-Enjoyed the day, with self-asessment.
 ### Day 6
 Postgres setup and redis.
-Next, tables and job status life cycle.
+Implemented db.py with checks and create table at start.
+### Day 7
+Implementing ARQ+
