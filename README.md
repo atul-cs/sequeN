@@ -29,5 +29,7 @@ Implemented ARQ - Redis
 Added api.py and workers.py
 Implemented Fastapi
 Jobs implemented and working.
-### Day 8
-Starting soon...
+### Day 8 
+(Extra - Now, You can ask to fix one function or one file by providing the path)
+Cleaning code, distributing functions, many new funs, changes etc
+Ongoing... Setting up DBOS, saving steps, etc

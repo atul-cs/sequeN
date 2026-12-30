@@ -18,7 +18,7 @@ def _execute_job(job_id:str):
         else:
             transition_job(conn,job_id,JobStatus.RUNNING)
         try:
-            m,diff = agent_start(job['issue_text'], job['repo_path'], max_steps=5)
+            m, diff = agent_start(conn,job_id,job['issue_text'],job['repo_path'], job['test_cmd'], max_steps=5)
             tt = m.total_completion_tokens+m.total_prompt_tokens
             final_status = JobStatus.COMPLETED if m.passed else JobStatus.FAILED
             finish_job(conn, job_id, final_status, m.steps, tt, m.cost, diff)
@@ -26,9 +26,9 @@ def _execute_job(job_id:str):
             finish_job(conn,job_id,JobStatus.FAILED,error_reason=str(e))
 
 async def run_bugfix_job(ctx, job_id:str):
-    print(f"Job started! {job_id}")
+    print(f"Job started! id: {job_id}")
     await asyncio.to_thread(_execute_job,job_id)
-    print(f"Job finished! {job_id}")
+    print(f"Job finished! id: {job_id}")
 
 class WorkerSettings():
     functions = [run_bugfix_job]

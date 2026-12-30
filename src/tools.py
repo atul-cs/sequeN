@@ -41,11 +41,12 @@ def apply_edit(sandbox:Sandbox, path:str, old_str:str, new_str:str) -> dict:
     response = sandbox.exec(['python','-B','-c',APPLY_EDIT_SCRIPT,path,old_str,new_str])
     return refine_response(response)
 
-def run_pytest(sandbox:Sandbox,target:str = "") -> dict:
+def run_pytest(sandbox:Sandbox,target:str | None = None) -> dict:
+    if target is None: target = ''
     target=target.strip()
     if target.startswith('-'):
         return refine_response(error='no flags allowed')
-    if target.strip()=="":
+    if target=="":
         response = sandbox.exec(['python', '-B', '-m', 'pytest', '-o', 'cache_dir=/tmp/pytest_cache', '-v'])
     else:
         response = sandbox.exec(['python', '-B', '-m', 'pytest', target, '-o', 'cache_dir=/tmp/pytest_cache', '-v'])
