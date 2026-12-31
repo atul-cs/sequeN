@@ -1,3 +1,4 @@
+from dbos import DBOS
 from typing import Any
 from uuid import UUID
 from enum import StrEnum
@@ -74,8 +75,8 @@ def get_job(conn: psycopg.Connection[Any],job_id:str ) -> dict | None:
         cur.execute('SELECT * FROM jobs WHERE id=%s',(job_id,))
         return cur.fetchone()
 
+@DBOS.step()
 def finish_job(
-    conn: psycopg.Connection[Any],
     job_id:str,
     status:str,
     step_count:int = 0,
@@ -83,26 +84,25 @@ def finish_job(
     cost_usd:int = 0,
     final_diff = None,
     error_reason = None
-    ) -> bool:
-
-    with conn.transaction(), conn.cursor() as cur:
-        cur.execute('SELECT status FROM jobs WHERE id=%s',(job_id,))
-        row = cur.fetchone()
-        if row is None: 
-            raise LookupError('No jobs found with the given id')
-        cur_status = row[0]
-        if cur_status==JobStatus.RUNNING and status in ALLOWED_STATUS.get(cur_status,()):
-            cur.execute(
-                'UPDATE jobs SET status=%s, step_count=%s, tokens_used=%s, cost_usd=%s, final_diff=%s, error_reason=%s, updated_at = NOW() WHERE id=%s AND status=%s',
-                (status, step_count,tokens_used,cost_usd,final_diff, error_reason, job_id, cur_status)
-                )
-        else:
-            raise ValueError('Changing status is not possible')
-
-        if cur.rowcount!=1: 
-            raise RuntimeError(f'{cur.rowcount} rows affected!')
-        else:
-            return True
+    ) -> None:
+    with psycopg.connect(getenv('DATABASE_URL')) as conn:
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute('SELECT status FROM jobs WHERE id=%s',(job_id,))
+            row = cur.fetchone()
+            if row is None: 
+                raise LookupError('No jobs found with the given id')
+            cur_status = row[0]
+            if cur_status==JobStatus.RUNNING and status in ALLOWED_STATUS.get(cur_status,()):
+                cur.execute(
+                    'UPDATE jobs SET status=%s, step_count=%s, tokens_used=%s, cost_usd=%s, final_diff=%s, error_reason=%s, updated_at = NOW() WHERE id=%s AND status=%s',
+                    (status, step_count,tokens_used,cost_usd,final_diff, error_reason, job_id, cur_status)
+                    )
+            else:
+                raise ValueError('Changing status is not possible')
+            if cur.rowcount!=1: 
+                raise RuntimeError(f'{cur.rowcount} rows affected!')
+            else:
+                return True
 
 def save_step(
     conn: psycopg.Connection[Any],

@@ -33,3 +33,6 @@ Jobs implemented and working.
 (Extra - Now, You can ask to fix one function or one file by providing the path)
 Cleaning code, distributing functions, many new funs, changes etc
 Ongoing... Setting up DBOS, saving steps, etc
+Deleted manual step saving, and models ---(shifted to DBOS)--> Auto Saving on crash with DBOS
+Spent an hour fixing the bugs, was too simple just a tab.(In other words: A connection was open, which was preventing from commiting the changes and new connection got conflict, since the error was not clear, it took me sometime. Everything else pretty well.)
+Finished Day 8 with final kill tests. Fixed all 7 bugs in 21 (two calls) steps ~60k tokens. ~2rs.

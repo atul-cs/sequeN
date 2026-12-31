@@ -4,11 +4,17 @@ from os import getenv
 
 from dotenv import load_dotenv
 from arq.connections import RedisSettings
+from dbos import DBOS, DBOSConfig, SetWorkflowID
 
 from src.agents import agent_start
 from db import get_job, JobStatus, transition_job, finish_job
 
 load_dotenv()
+DBOS(config = {
+    'name':'sequen',
+    'system_database_url':getenv('DATABASE_URL')
+    })
+DBOS.launch()
 
 def _execute_job(job_id:str):
     with psycopg.connect(getenv('DATABASE_URL')) as conn:
@@ -17,14 +23,12 @@ def _execute_job(job_id:str):
             return
         else:
             transition_job(conn,job_id,JobStatus.RUNNING)
-        try:
-            m, diff = agent_start(conn,job_id,job['issue_text'],job['repo_path'], job['test_cmd'], max_steps=5)
-            tt = m.total_completion_tokens+m.total_prompt_tokens
-            final_status = JobStatus.COMPLETED if m.passed else JobStatus.FAILED
-            finish_job(conn, job_id, final_status, m.steps, tt, m.cost, diff)
-        except Exception as e:
-            finish_job(conn,job_id,JobStatus.FAILED,error_reason=str(e))
-
+    try:
+        with SetWorkflowID(str(job_id)):
+            agent_start(job_id,job['issue_text'],job['repo_path'], job['test_cmd'],18)
+    except Exception as e:
+        finish_job(job_id,JobStatus.FAILED,error_reason=str(e))
+    
 async def run_bugfix_job(ctx, job_id:str):
     print(f"Job started! id: {job_id}")
     await asyncio.to_thread(_execute_job,job_id)

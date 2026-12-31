@@ -1,5 +1,7 @@
+from os import getenv
+from dbos import DBOS
 from uuid import UUID
-from db import save_step, JobStatus
+from db import save_step, JobStatus, finish_job
 from typing import Any
 from pathlib import Path
 from datetime import datetime
@@ -32,32 +34,15 @@ gemini = OpenAI(base_url='https://generativelanguage.googleapis.com/v1beta/opena
 # ollama = OpenAI(base_url='http://localhost:11434/v1',api_key='k')
 class ModelError(Exception):
     pass
-class trace(BaseModel):
-    step:int = 0
-    tool:str = ''
-    args:dict = {}
-    ok:bool = False
-    content:str  = ''
-    error:str  = ''
-    prompt_tokens:int = 0
-    completion_tokens:int  = 0
 
-class metadata(BaseModel):
-    model:str
-    passed:bool = False
-    steps:int = 0
-    total_prompt_tokens:int = 0
-    total_completion_tokens:int = 0
-    cost:float = 0
-    traces:list[trace] = []
-
+@DBOS.step()
 def message_gemini(
     prompts:list[dict],
     model: str='gemini-3.5-flash-lite',
     reasoning_effort: str = 'minimal',
     retry_limit: int = 3,
     retry_time: int = 30,
-    ):
+    ) -> dict:
     for _ in range(retry_limit):
         try:
             response = gemini.chat.completions.create(
@@ -66,104 +51,111 @@ def message_gemini(
                 reasoning_effort=reasoning_effort,
                 tools=TOOLS,
                 )
-            return (response.choices[0].message,response.usage)
+            return {
+                'response': response.choices[0].message.model_dump(exclude_none=True),
+                'prompt_tokens':response.usage.prompt_tokens,
+                'completion_tokens':response.usage.completion_tokens,
+                }
         except RateLimitError:
             logger.info(f'---------------RateLimitError Waiting {retry_time}s---------------')
             time.sleep(retry_time)
         except InternalServerError:
-            logger.info(f'---------------InternalServerError Retrying in 3s---------------')
+            logger.info(f'---------------InternalServerError retrying in 3s---------------')
             time.sleep(3)
         except UnboundLocalError:
             logger.info('---------------No response---------------')
             raise ModelError('Recived nothing from endpoint')
     raise ModelError('No response from google.apis')
 
-def write_trace(md: metadata, sb: Sandbox) -> str:
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    md.cost= ((md.total_prompt_tokens/1_000_000)*0.30)+((md.total_completion_tokens/1_000_000)*2.50)
+@DBOS.step()
+def write_diff(repo_path: str) -> str:
+    with Sandbox(repo_path) as sb:
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        Path('run').mkdir(exist_ok=True)
+        diff = sb.exec(['git','-c','safe.directory=/workspace','diff','--ignore-space-at-eol']).get('stdout','')
+        with open(f'run/{ts}.diff','w', encoding='utf-8') as f: 
+            f.write(diff)
+        return diff
 
-    Path('run').mkdir(exist_ok=True)
-    diff = sb.exec(['git','-c','safe.directory=/workspace','diff','--ignore-space-at-eol']).get('stdout','')
+@DBOS.step()
+def tools_call(
+    prompts: list[dict],
+    tool_calls:dict,
+    step_num:int,
+    prompt_tokens:int,
+    completion_tokens: int,
+    job_id:str,
+    repo_path:str,
+    test_cmd:str,
+    ) -> tuple[list[dict],bool]:
+    passed = False
+    arg={}
+    data={}
+    status=JobStatus.FAILED
+    with Sandbox(repo_path) as s, psycopg.connect(getenv('DATABASE_URL')) as conn:
+        for tc in tool_calls:
+            try:
+                arg = json.loads(tc.get('function',{}).get('arguments',{}))
+                data = dispatch_tool(s,tc.get('function').get('name',''),arg)
+                status = JobStatus.COMPLETED if data.get('ok') else JobStatus.FAILED
+                if (
+                    tc.get('function').get('name','')=='apply_edit'
+                    and data.get('ok')
+                    and run_pytest(s, test_cmd)['ok']
+                    ):
+                    passed = True
+                    break
+                prompts.append({'role':'tool','tool_call_id':tc['id'],'content':json.dumps(data)})
+            except JSONDecodeError:
+                print('JSONDecodeError!')
+                prompts.append({'role':'tool','tool_call_id':tc['id'],'content':'JSONDecodeError'})
+            finally:
+                if job_id:
+                    save_step(conn, job_id, step_num, tc.get('function',{}).get('name',''), arg, data, status,prompt_tokens+completion_tokens)
+        return prompts, passed
 
-    with open(f'run/{ts}.json','w', encoding='utf-8') as f: 
-        json.dump(md.model_dump(mode='json'), fp=f, indent= 2)
-    with open(f'run/{ts}.diff','w', encoding='utf-8') as f: 
-        f.write(diff)
-    return diff
+@DBOS.step()
+def check_pytest(prompts: list[dict], test_cmd:str | None,repo_path:str) -> tuple[list[dict],bool]:
+    with Sandbox(repo_path) as s:
+        data = run_pytest(s,test_cmd)
+        prompts.append({'role':'user','content':f'Pytest results:\n{data}'})
+        return prompts, data['ok']
 
-def call_tool(tc, s:Sandbox, step_num:int, usage, conn, job_id):
-    try:
-        arg = json.loads(tc.function.arguments)
-        data = dispatch_tool(s,tc.function.name,arg)
-        tr = trace(
-            step=step_num,
-            tool=tc.function.name,
-            prompt_tokens=usage.prompt_tokens,
-            completion_tokens=usage.completion_tokens,
-            args=arg,
-            **data,
-            )
-        status = JobStatus.COMPLETED if data.get('ok') else JobStatus.FAILED
-        return {'role':'tool','tool_call_id':tc.id,'content':json.dumps(data)}, tr
-    except JSONDecodeError:
-        print('JSONDecodeError!')
-        return {'role':'tool','tool_call_id':tc.id,'content':'JSONDecodeError'}, tr
-    finally:
-        if conn and job_id:
-            save_step(conn, job_id, step_num, tc.function.name, arg, data, status, usage.prompt_tokens+usage.completion_tokens)
+@DBOS.step()
+def setup_prompt(prompt: str) -> list[dict]:
+    prompts = [{'role':'system','content':'You are a bug fixing agent. Never edit test files, make minimal edits, don\'t add any comments, and re-run run_pytest to verify.'}]
+    if prompt: prompts.append({'role':'user','content':prompt})
+    return prompts
 
-def check_pytest(tc,data,s,test_cmd) -> bool:
-    if (
-        tc.function.name=='apply_edit'
-        and data
-        and run_pytest(s, test_cmd if test_cmd else None).get('ok')
-        ):
-        return True
-    else:
-        return False
-
+@DBOS.workflow()
 def agent_start(
-    conn: psycopg.Connection[Any] | None = None,
     job_id: UUID | None = None,
     prompt:str | None= None,
     repo_path:str = 'testfiles',
     test_cmd:str | None = None,
+    max_steps:int=12,
     model:str = 'gemini-3.5-flash-lite',
-    max_steps:int=12
-    ) -> tuple[metadata,str]:
-    md = metadata(model=model)
-    prompts = [{'role':'system','content':'You are a bug fixing agent. Never edit test files, make minimal edits, don\'t add any comments, and re-run run_pytest to verify.'}]
-    if test_cmd == 'pytest': test_cmd = None
-    if prompt: prompts.append({'role':'user','content':prompt})
-    with Sandbox(repo_path) as s:
-        try:
-            initial_result = run_pytest(s, test_cmd if test_cmd else None)
-            if initial_result.get('ok'):
-                md.passed=True
-            prompts.append({'role':'user','content':f'here are the pytest results:\n{json.dumps(initial_result)}'})
-            while not md.passed or md.steps<=max_steps:
-                result,usage = message_gemini(prompts,model)
-                md.total_prompt_tokens+=usage.prompt_tokens
-                md.total_completion_tokens+=usage.completion_tokens
-                prompts.append(result.model_dump(exclude_none=True))
-                if not result.tool_calls: break
-                for tc in result.tool_calls:
-                    md.steps+=1
-                    response, tr = call_tool(tc, s, md.steps, usage, conn, job_id)
-                    md.traces.append(tr)
-                    prompts.append(response)
-                    if (
-                        tc.function.name=='apply_edit'
-                        and trace.ok
-                        and run_pytest(s, test_cmd if test_cmd else None).get('ok')
-                        ):
-                        md.passed = True
-                        break
-        finally:
-            diff = write_trace(md,s)
-
-    if md.passed:
-        print(f'Bug fixed! in {md.steps} steps.')
+    ) -> tuple[str,dict]:
+    if test_cmd=='pytest' or test_cmd == "":
+        test_cmd=None
+    prompts = setup_prompt(prompt) # Step 1
+    prompts, passed = check_pytest(prompts, test_cmd, repo_path) # Step 2
+    steps,total_prompt_tokens,total_completion_tokens=0,0,0
+    while not passed and steps<max_steps:
+        steps+=1
+        result = message_gemini(prompts,model) # Step 3
+        response = result['response']
+        prompts.append(response)
+        total_prompt_tokens+=result['prompt_tokens']
+        total_completion_tokens+=result['completion_tokens']
+        if not response.get('tool_calls'): break
+        prompts, passed = tools_call(prompts,response.get('tool_calls',{}),steps, # Step 5
+        result['prompt_tokens'],result['completion_tokens'],job_id,repo_path,test_cmd,)
+    if passed:
+        print(f'Bug fixed! in {steps} steps.')
     else:
-        print(f'Failed to fix the bugs in {md.steps} steps!')
-    return md, diff
+        print(f'Failed to fix the bugs in {steps} steps!')
+    cost = (total_prompt_tokens/1_000_000)*0.30 + (total_completion_tokens/1_000_000)*2.5
+    diff = write_diff(repo_path) # Step 5
+    status = JobStatus.COMPLETED if passed else JobStatus.FAILED
+    finish_job(job_id, status, steps, total_completion_tokens+total_prompt_tokens, cost, diff) # Final Step 6
