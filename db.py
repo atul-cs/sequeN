@@ -126,10 +126,11 @@ def get_step(conn: psycopg.Connection[Any], job_id:UUID | str) -> list[dict]:
         cur.execute('SELECT * FROM job_steps WHERE job_id=%s ORDER BY step_num ASC',(job_id,))
         return cur.fetchall()
 
-if __name__ == '__main__':
+@DBOS.step()
+def is_job_cancelled(job_id:str) -> bool:
     with psycopg.connect(getenv('DATABASE_URL')) as conn:
-        a = create_job(conn,'path','input','cmd')
-        save_step(conn,a,1,'read_file',{},{},JobStatus.COMPLETED)
-        save_step(conn,a,1,'writing_diff',{},{},JobStatus.COMPLETED)
-        save_step(conn,a,2,'writing_diff',{},{},JobStatus.FAILED)
-        print(get_step(conn,a))
+        with conn.cursor() as cur:
+            if get_job(conn,job_id)['status'] == JobStatus.CANCELLED:
+                return True
+            else:
+                return False

@@ -19,3 +19,4 @@ testfiles
 test.ipynb
 run/*
 personal.txt
+test_retries.py
